@@ -85,6 +85,8 @@ const PINS: Pin[] = [
   { name: 'follow-redirects', floor: '1.16.2', advisory: 'GHSA-mrwp-f3q8-3g9p cross-realm sensitiveHeaders discarded (checked 2026-11-07)' },
   // Reached through @modelcontextprotocol/sdk, whose range still admits vulnerable 2.1.x releases.
   { name: '@hono/node-server', floor: '2.1.3', advisory: 'GHSA-rmxm-3fg6-px4f serveStatic double path decoding (checked 2026-11-07)' },
+  // Reached through @modelcontextprotocol/sdk (stdio transport) and eslint, which both admit 7.0.x.
+  { name: 'cross-spawn', floor: '7.1.1', advisory: 'GHSA-w3gc-668g-rf8f, GHSA-ghv9-86vm-4v8m and GHSA-m6qr-m48x-3xhh Windows command and argument injection (checked 2026-12-06)' },
 ];
 
 // Overrides that are not security floors. Each one names the condition that retires it.
