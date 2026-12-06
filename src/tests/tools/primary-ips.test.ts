@@ -46,6 +46,11 @@ async function callTool(server: McpServer, name: string, args: Record<string, un
   return entry.handler(args);
 }
 
+function sentBody(): unknown {
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+  return mockRequest.mock.calls[0][0].data;
+}
+
 async function setupServer(): Promise<McpServer> {
   const { McpServerCls } = await loadFreshServer();
   const { registerPrimaryIpTools } = await import('../../tools/primary-ips.js');
@@ -240,5 +245,99 @@ describe('Primary IPs tools — path, method, and body/params shape', () => {
       data: { ip: '203.0.113.10', dns_ptr: null },
       params: undefined,
     });
+  });
+});
+
+describe('Primary IPs tools — create placement and assignment through MCP', () => {
+  async function connect(split: 'full' | 'ips') {
+    const { McpServerCls } = await loadFreshServer();
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
+    const { ALL_REGISTRARS, SPLITS } = await import('../../splits.js');
+    const server = new McpServerCls({ name: 'test', version: '0.0.0' });
+    for (const register of split === 'full' ? ALL_REGISTRARS : SPLITS.ips.registrars) register(server);
+    const client = new Client({ name: 'test-client', version: '0.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    return { client, close: async () => { await client.close(); await server.close(); } };
+  }
+
+  async function create(args: Record<string, unknown>) {
+    const { client, close } = await connect('ips');
+    try {
+      return await client.callTool({ name: 'hetzner_create_primary_ip', arguments: { type: 'ipv4', name: 'web-ip', ...args } });
+    } finally {
+      await close();
+    }
+  }
+
+  it.each(['full', 'ips'] as const)('advertises location name or ID and both assignee types in the %s registration', async (split) => {
+    const { client, close } = await connect(split);
+    try {
+      const tools = (await client.listTools()).tools;
+      const createSchema = tools.find((entry) => entry.name === 'hetzner_create_primary_ip')!.inputSchema;
+      const assignSchema = tools.find((entry) => entry.name === 'hetzner_assign_primary_ip')!.inputSchema;
+      expect(createSchema.required).toEqual(['type', 'name']);
+
+      const location = createSchema.properties!.location as { description?: string; anyOf: Record<string, unknown>[] };
+      expect(location.description).toContain('numeric ID');
+      expect(location.anyOf).toHaveLength(2);
+      expect(location.anyOf[0]).toMatchObject({ type: 'string' });
+      expect(location.anyOf[1]).toMatchObject({ type: 'integer', exclusiveMinimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+
+      const assigneeType = createSchema.properties!.assignee_type as { enum: string[]; description?: string };
+      expect(assigneeType.enum).toEqual(['server', 'unassigned']);
+      expect(assigneeType.description).not.toMatch(/2026-08-01/);
+
+      expect(assignSchema.required).toEqual(['id', 'assignee_id', 'assignee_type']);
+      expect((assignSchema.properties!.assignee_type as { const?: string }).const).toBe('server');
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([
+    ['a numeric location ID', { location: 42 }, { location: 42 }],
+    ['a location name', { location: 'fsn1' }, { location: 'fsn1' }],
+    ['explicit "unassigned" at a numeric location', { location: 42, assignee_type: 'unassigned' }, { location: 42 }],
+    ['explicit "unassigned" at a named location', { location: 'fsn1', assignee_type: 'unassigned' }, { location: 'fsn1' }],
+    ['assignee_id without a type', { assignee_id: 4711 }, { assignee_id: 4711, assignee_type: 'server' }],
+    ['assignee_id with "server"', { assignee_id: 4711, assignee_type: 'server' }, { assignee_id: 4711, assignee_type: 'server' }],
+    ['"server" at a location without assignee_id', { location: 'fsn1', assignee_type: 'server' }, { location: 'fsn1', assignee_type: 'server' }],
+  ])('sends %s', async (_label, args, expected) => {
+    const result = await create(args);
+    expect(result.isError).toBeFalsy();
+    expect(sentBody()).toStrictEqual({ type: 'ipv4', name: 'web-ip', ...expected });
+    expect(mockRequest.mock.calls[0][0]).toMatchObject({ method: 'POST', url: '/primary_ips' });
+  });
+
+  it.each([
+    ['location 0', { location: 0 }],
+    ['a negative location', { location: -1 }],
+    ['a fractional location', { location: 1.5 }],
+    ['a location above the safe integer range', { location: Number.MAX_SAFE_INTEGER + 1 }],
+    ['an unknown assignee type', { location: 'fsn1', assignee_type: 'load_balancer' }],
+    ['"unassigned" with assignee_id', { assignee_id: 4711, assignee_type: 'unassigned' }],
+    ['"unassigned" with location and assignee_id', { location: 'fsn1', assignee_id: 4711, assignee_type: 'unassigned' }],
+    ['"unassigned" without location', { assignee_type: 'unassigned' }],
+  ])('rejects %s before any request', async (_label, args) => {
+    const result = await create(args);
+    expect(result.isError).toBe(true);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('keeps the assign action server-only', async () => {
+    const { client, close } = await connect('ips');
+    try {
+      const rejected = await client.callTool({
+        name: 'hetzner_assign_primary_ip',
+        arguments: { id: 456, assignee_id: 4711, assignee_type: 'unassigned' },
+      });
+      expect(rejected.isError).toBe(true);
+      expect(mockRequest).not.toHaveBeenCalled();
+    } finally {
+      await close();
+    }
   });
 });
