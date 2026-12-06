@@ -42,26 +42,34 @@ export function registerPrimaryIpTools(server: McpServer): void {
     'hetzner_create_primary_ip',
     {
       title: 'Create Primary IP',
-      description: 'Create a new primary IP with the specified type, optional location, and optional assignee type.',
+      description: 'Create a new primary IP, either unassigned in a location or assigned to a server.',
       inputSchema: z.object({
         type: z.enum(['ipv4', 'ipv6']).describe('IP type'),
-        assignee_type: z.literal('server').optional().describe('Assignee type. Optional since 2026-04-27; defaults to "server" until 2026-08-01, then to "unassigned".'),
+        assignee_type: z.enum(['server', 'unassigned']).optional().describe('Assignee type: "server" (sent automatically with assignee_id) or "unassigned" (needs location and no assignee_id)'),
         name: z.string().describe('Name of the primary IP'),
-        location: z.string().optional().describe('Location name (e.g. "fsn1", "nbg1", "hel1")'),
+        location: z.union([z.string(), z.number().int().positive()]).optional().describe('Location name (e.g. "fsn1") or numeric ID; needed when the IP is not assigned to a server'),
         assignee_id: z.number().int().positive().optional().describe('Server ID to assign the primary IP to (create-and-assign in one call)'),
         auto_delete: z.boolean().optional().describe('Delete the primary IP when the assignee is deleted'),
         labels: LabelsSchema,
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    handleToolRequest(async (params) => {
-      // assignee_type defaults to "unassigned" starting 2026-08-01 (see describe() above), so a
-      // create-and-assign call that only sets assignee_id must pin assignee_type explicitly —
-      // otherwise it silently stops assigning after that cutover.
-      const body = params.assignee_id !== undefined && params.assignee_type === undefined
-        ? { ...params, assignee_type: 'server' as const }
-        : params;
-      return hetznerRequest('POST', '/primary_ips', body);
+    handleToolRequest(async ({ assignee_type: assigneeType, ...body }) => {
+      if (assigneeType === 'unassigned') {
+        if (body.assignee_id !== undefined) {
+          throw new Error('assignee_type "unassigned" cannot be combined with assignee_id');
+        }
+        if (body.location === undefined) {
+          throw new Error('assignee_type "unassigned" requires location');
+        }
+        // Hetzner documents omitting the assignment fields when allocating at a location, so the
+        // explicit choice is sent as that omission.
+        return hetznerRequest('POST', '/primary_ips', body);
+      }
+      // Every assignee_id goes out with its assignee_type, as Hetzner's own CLI sends it, so a
+      // create-and-assign call never depends on the API's default type.
+      const type = assigneeType ?? (body.assignee_id === undefined ? undefined : 'server');
+      return hetznerRequest('POST', '/primary_ips', type === undefined ? body : { ...body, assignee_type: type });
     })
   );
 
