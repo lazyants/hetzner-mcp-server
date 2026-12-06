@@ -85,11 +85,31 @@ const PINS: Pin[] = [
   { name: 'follow-redirects', floor: '1.16.2', advisory: 'GHSA-mrwp-f3q8-3g9p cross-realm sensitiveHeaders discarded (checked 2026-11-07)' },
   // Reached through @modelcontextprotocol/sdk, whose range still admits vulnerable 2.1.x releases.
   { name: '@hono/node-server', floor: '2.1.3', advisory: 'GHSA-rmxm-3fg6-px4f serveStatic double path decoding (checked 2026-11-07)' },
+  // Reached through @modelcontextprotocol/sdk (stdio transport) and eslint, which both admit 7.0.x.
+  { name: 'cross-spawn', floor: '7.1.1', advisory: 'GHSA-w3gc-668g-rf8f, GHSA-ghv9-86vm-4v8m and GHSA-m6qr-m48x-3xhh Windows command and argument injection (checked 2026-12-06)' },
 ];
+
+// Overrides that are not security floors. Each one names the condition that retires it.
+const TOOLCHAIN_OVERRIDES: Record<string, string> = {
+  // typescript-eslint 8.74 declares an optional peer `@typescript/native` of TypeScript 7.1 or later,
+  // while this repo aliases `@typescript/native` to TypeScript 7.0. npm 10 (Node 22) then nests a
+  // TypeScript 7.1 nightly under typescript-eslint, and `npm ci` rejects the lockfile npm 11 writes.
+  // Resolving the peer to the root alias keeps a single compiler. Remove this entry once
+  // `@typescript/native` is on a stable 7.1 or later.
+  '@typescript/native': '$@typescript/native',
+};
+
+describe('toolchain overrides', () => {
+  it.each(Object.entries(TOOLCHAIN_OVERRIDES))('declares %s as %s in package.json overrides', (name, spec) => {
+    expect(pkg.overrides?.[name]).toBe(spec);
+  });
+});
 
 describe('security overrides (npm-audit gate regression guard)', () => {
   it('guards every entry in the overrides block', () => {
-    const declared = Object.keys(pkg.overrides ?? {}).sort();
+    const declared = Object.keys(pkg.overrides ?? {})
+      .filter((name) => !Object.keys(TOOLCHAIN_OVERRIDES).includes(name))
+      .sort();
     const guarded = PINS.map((p) => p.name).sort();
     expect(guarded, 'every `overrides` entry must have a PINS row, and vice versa').toEqual(declared);
   });
