@@ -87,9 +87,27 @@ const PINS: Pin[] = [
   { name: '@hono/node-server', floor: '2.1.3', advisory: 'GHSA-rmxm-3fg6-px4f serveStatic double path decoding (checked 2026-11-07)' },
 ];
 
+// Overrides that are not security floors. Each one names the condition that retires it.
+const TOOLCHAIN_OVERRIDES: Record<string, string> = {
+  // typescript-eslint 8.74 declares an optional peer `@typescript/native` of TypeScript 7.1 or later,
+  // while this repo aliases `@typescript/native` to TypeScript 7.0. npm 10 (Node 22) then nests a
+  // TypeScript 7.1 nightly under typescript-eslint, and `npm ci` rejects the lockfile npm 11 writes.
+  // Resolving the peer to the root alias keeps a single compiler. Remove this entry once
+  // `@typescript/native` is on a stable 7.1 or later.
+  '@typescript/native': '$@typescript/native',
+};
+
+describe('toolchain overrides', () => {
+  it.each(Object.entries(TOOLCHAIN_OVERRIDES))('declares %s as %s in package.json overrides', (name, spec) => {
+    expect(pkg.overrides?.[name]).toBe(spec);
+  });
+});
+
 describe('security overrides (npm-audit gate regression guard)', () => {
   it('guards every entry in the overrides block', () => {
-    const declared = Object.keys(pkg.overrides ?? {}).sort();
+    const declared = Object.keys(pkg.overrides ?? {})
+      .filter((name) => !Object.keys(TOOLCHAIN_OVERRIDES).includes(name))
+      .sort();
     const guarded = PINS.map((p) => p.name).sort();
     expect(guarded, 'every `overrides` entry must have a PINS row, and vice versa').toEqual(declared);
   });
