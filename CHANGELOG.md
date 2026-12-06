@@ -10,6 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.0] — 2026-12-06
+
+### Added
+
+- `hetzner_create_primary_ip` accepts a numeric location ID as well as a location name, and `assignee_type: "unassigned"` next to `"server"`, matching the Cloud API (#112).
+
+### Changed
+
+- `"unassigned"` is rejected before any API request when combined with `assignee_id` or given without `location`. At a location it is sent as the omitted assignment fields that Hetzner documents. `assignee_id` without a type still sends `"server"`, and `hetzner_assign_primary_ip` stays server-only.
+- Update eslint, typescript-eslint, vitest and `@types/node` within their existing ranges, and keep `npm ci` working on Node 22 with the newer typescript-eslint (#114).
+
+### Security
+
+- Lock `cross-spawn` (an MCP SDK dependency) at 7.1.1 or later in this repository, which fixes three critical Windows command and argument injection advisories (GHSA-w3gc-668g-rf8f, GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh) (#114).
+
 ## [4.1.0] — 2026-11-13
 
 ### Added
@@ -463,6 +478,7 @@ Total registered tools grew from 104 to 147 (+43): +22 DNS Zones
 - Rate-limit handling with exponential backoff (max 3 retries on 429).
 - GitHub Actions test and MCP Registry publish workflows.
 
+[4.2.0]: https://github.com/lazyants/hetzner-mcp-server/releases/tag/v4.2.0
 [4.1.0]: https://github.com/lazyants/hetzner-mcp-server/releases/tag/v4.1.0
 [4.0.3]: https://github.com/lazyants/hetzner-mcp-server/releases/tag/v4.0.3
 [4.0.2]: https://github.com/lazyants/hetzner-mcp-server/releases/tag/v4.0.2
